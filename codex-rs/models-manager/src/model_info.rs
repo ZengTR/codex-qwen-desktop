@@ -5,6 +5,8 @@ use codex_protocol::openai_models::ModelInfo;
 use codex_protocol::openai_models::ModelInstructionsVariables;
 use codex_protocol::openai_models::ModelMessages;
 use codex_protocol::openai_models::ModelVisibility;
+use codex_protocol::openai_models::ReasoningEffort;
+use codex_protocol::openai_models::ReasoningEffortPreset;
 use codex_protocol::openai_models::TruncationMode;
 use codex_protocol::openai_models::TruncationPolicyConfig;
 use codex_protocol::openai_models::WebSearchToolType;
@@ -137,12 +139,33 @@ fn is_h1_heading(line: &str) -> bool {
 /// Build a minimal fallback model descriptor for missing/unknown slugs.
 pub fn model_info_from_slug(slug: &str) -> ModelInfo {
     warn!("Unknown model {slug} is used. This will use fallback model metadata.");
+    let slug_lc = slug.to_ascii_lowercase();
+    // DashScope Responses: Qwen + hosted third-party (Kimi/GLM) use reasoning.effort.
+    let uses_dashscope_thinking =
+        slug_lc.contains("qwen") || slug_lc.contains("kimi") || slug_lc.contains("glm");
     ModelInfo {
         slug: slug.to_string(),
         display_name: slug.to_string(),
         description: None,
-        default_reasoning_level: None,
-        supported_reasoning_levels: Vec::new(),
+        default_reasoning_level: uses_dashscope_thinking.then_some(ReasoningEffort::Medium),
+        supported_reasoning_levels: if uses_dashscope_thinking {
+            [
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+            ]
+            .into_iter()
+            .map(|effort| {
+                let description = format!("Thinking effort: {effort}");
+                ReasoningEffortPreset {
+                    effort,
+                    description,
+                }
+            })
+            .collect()
+        } else {
+            Vec::new()
+        },
         shell_type: ConfigShellToolType::Default,
         visibility: ModelVisibility::None,
         supported_in_api: true,
@@ -157,7 +180,7 @@ pub fn model_info_from_slug(slug: &str) -> ModelInfo {
         include_plugin_usage_instructions: false,
         include_apps_usage_instructions: false,
         supports_reasoning_summary_parameter: true,
-        default_reasoning_summary: ReasoningSummary::Auto,
+        default_reasoning_summary: ReasoningSummary::Detailed,
         support_verbosity: false,
         default_verbosity: None,
         apply_patch_tool_type: None,

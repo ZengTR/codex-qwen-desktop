@@ -1,0 +1,32 @@
+# Multi-vendor notes for this Codex fork (Phase 6).
+# Live path: copy/merge docs/config.qwen.example.toml — DashScope Responses.
+
+model = "qwen3.8-max"
+model_provider = "qwen"
+
+# Auth (process env, not this file):
+#   DASHSCOPE_API_KEY   — required for all desktop presets (Qwen / Kimi / GLM)
+#   MOONSHOT_API_KEY    — optional; detected in desktop-shell UI only (native deferred)
+#   ZHIPU_API_KEY | ZHIPUAI_API_KEY | BIGMODEL_API_KEY — optional; same (native deferred)
+
+# DashScope-hosted third-party model ids (same provider):
+#   kimi/kimi-k2.7-code, kimi/kimi-k3
+#   glm-5.2, glm-5.1
+
+# ---------------------------------------------------------------------------
+# Native Moonshot / Zhipu: NOT wired as built-ins.
+# Codex requires wire_api = "responses". Vendor docs today are Chat Completions.
+# Do not uncomment unless the host actually serves /v1/responses.
+# ---------------------------------------------------------------------------
+
+# [model_providers.moonshot_custom]
+# name = "Moonshot (experimental)"
+# base_url = "https://api.moonshot.cn/v1"
+# env_key = "MOONSHOT_API_KEY"
+# wire_api = "responses"
+
+# [model_providers.zhipu_custom]
+# name = "Zhipu (experimental)"
+# base_url = "https://open.bigmodel.cn/api/paas/v4"
+# env_key = "ZHIPU_API_KEY"
+# wire_api = "responses"

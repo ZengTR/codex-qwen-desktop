@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "qwen-mm-plugins-api": {
+      "command": "D:\\dev\\uv\\uvx.exe",
+      "args": ["--from", "D:\\dev\\qwen-mm-plugins[api]", "qwen-mm-plugins-api"],
+      "env": {
+        "UV_CACHE_DIR": "D:\\dev\\uv-cache",
+        "UV_PYTHON_INSTALL_DIR": "D:\\dev\\uv-python",
+        "QWEN_MM_CONFIG_DIR": "D:\\dev\\qwen-mm-plugins-config"
+      }
+    }
+  }
+}

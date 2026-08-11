@@ -1,0 +1,38 @@
+# Example: Qwen / DashScope as default AI backend for Codex.
+
+# Copy to %USERPROFILE%\.codex\config.toml (or merge into it).
+
+
+
+model = "qwen3.8-max"
+
+model_provider = "qwen"
+
+
+
+# Desktop-shell presets (same DashScope key / qwen provider):
+
+#   qwen3.8-max    — planner default (official Max; no qwen3.8-plus)
+
+#   qwen3.7-plus
+
+#   kimi/kimi-k2.7-code, kimi/kimi-k3   — DashScope-hosted (not native Moonshot)
+
+#   glm-5.2, glm-5.1                    — DashScope-hosted (not native Zhipu)
+
+# Phase 6: native Moonshot / Zhipu are deferred (Chat Completions only; Codex is
+
+# Responses-only). See docs/PROVIDERS.md and docs/config.providers.example.toml.
+
+
+
+# Built-in provider `qwen` is registered in this fork.
+
+# Auth: set environment variable DASHSCOPE_API_KEY.
+
+#
+
+# Optional base URL override (default: https://dashscope.aliyuncs.com/compatible-mode/v1):
+
+# DASHSCOPE_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+
