@@ -35,6 +35,12 @@ const OPENAI_PROVIDER_NAME: &str = "OpenAI";
 const OPENAI_ACTOR_AUTHORIZATION_HEADER: &str = "x-openai-actor-authorization";
 pub const OPENAI_PROVIDER_ID: &str = "openai";
 pub const CHATGPT_CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
+/// Tongyi Qwen via Alibaba DashScope (OpenAI-compatible Responses API).
+pub const QWEN_PROVIDER_ID: &str = "qwen";
+pub const QWEN_PROVIDER_NAME: &str = "Qwen (DashScope)";
+pub const QWEN_DEFAULT_BASE_URL: &str = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+pub const QWEN_DEFAULT_MODEL: &str = "qwen3.8-max";
+pub const QWEN_ENV_KEY: &str = "DASHSCOPE_API_KEY";
 const AMAZON_BEDROCK_PROVIDER_NAME: &str = "Amazon Bedrock";
 pub const AMAZON_BEDROCK_PROVIDER_ID: &str = "amazon-bedrock";
 pub const AMAZON_BEDROCK_GPT_5_5_MODEL_ID: &str = "openai.gpt-5.5";
@@ -366,6 +372,51 @@ impl ModelProviderInfo {
         }
     }
 
+    /// Tongyi Qwen via DashScope OpenAI-compatible Responses (`/v1/responses`).
+    /// Only adapts the AI endpoint/auth — agent tooling stays Codex.
+    pub fn create_qwen_provider(base_url: Option<String>) -> ModelProviderInfo {
+        let resolved = base_url
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| {
+                std::env::var("DASHSCOPE_BASE_URL")
+                    .ok()
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+            })
+            .unwrap_or_else(|| QWEN_DEFAULT_BASE_URL.to_string());
+
+        ModelProviderInfo {
+            name: QWEN_PROVIDER_NAME.into(),
+            base_url: Some(resolved),
+            env_key: Some(QWEN_ENV_KEY.into()),
+            env_key_instructions: Some(
+                "Get a DashScope API key from the Alibaba Cloud Model Studio console \
+(通义千问 / DashScope → API-KEY), then set DASHSCOPE_API_KEY."
+                    .into(),
+            ),
+            experimental_bearer_token: None,
+            auth: None,
+            aws: None,
+            wire_api: WireApi::Responses,
+            query_params: None,
+            http_headers: Some(
+                [("version".to_string(), env!("CARGO_PKG_VERSION").to_string())]
+                    .into_iter()
+                    .collect(),
+            ),
+            env_http_headers: None,
+            request_max_retries: Some(6),
+            // DashScope Responses streams can idle during long thinking and sometimes
+            // close mid-turn without response.completed; be patient + retry hard.
+            stream_max_retries: Some(20),
+            stream_idle_timeout_ms: Some(900_000),
+            websocket_connect_timeout_ms: None,
+            requires_openai_auth: false,
+            supports_websockets: false,
+            supports_standalone_web_search: false,
+        }
+    }
+
     pub fn create_amazon_bedrock_provider(
         aws: Option<ModelProviderAwsAuthInfo>,
     ) -> ModelProviderInfo {
@@ -435,14 +486,13 @@ pub fn built_in_model_providers(
 ) -> HashMap<String, ModelProviderInfo> {
     use ModelProviderInfo as P;
     let openai_provider = P::create_openai_provider(openai_base_url);
+    let qwen_provider = P::create_qwen_provider(/*base_url*/ None);
     let amazon_bedrock_provider = P::create_amazon_bedrock_provider(/*aws*/ None);
 
-    // We do not want to be in the business of adjucating which third-party
-    // providers are bundled with Codex CLI, so we only include the OpenAI and
-    // open source ("oss") providers by default. Users are encouraged to add to
-    // `model_providers` in config.toml to add their own providers.
+    // Built-ins: OpenAI, Qwen (DashScope), Amazon Bedrock, and local OSS providers.
     [
         (OPENAI_PROVIDER_ID, openai_provider),
+        (QWEN_PROVIDER_ID, qwen_provider),
         (AMAZON_BEDROCK_PROVIDER_ID, amazon_bedrock_provider),
         (
             OLLAMA_OSS_PROVIDER_ID,
