@@ -1,0 +1,117 @@
+{
+  "接雨水": {
+    "bare": {
+      "elapsed_s": 2.8,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef trap(height):\n    if not height:\n        return 0\n    n = len(height)\n    left, right = 0, n - 1\n    left_max, right_max = 0, 0\n    water = 0\n    while left < right:\n        if height[left] < height[right]:\n            if height[left] >= left_max:\n                left_max = height[left]\n            else:\n                water += left_max - height[left]\n            left += 1\n        else:\n            if height[right] >= right_max:\n                right_max = height[right]\n            else:\n                water += right_max - height[right]\n            right -= 1\n    return water\n```"
+    },
+    "generic": {
+      "elapsed_s": 2.9,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef trap(height: list[int]) -> int:\n    if not height:\n        return 0\n    left, right = 0, len(height) - 1\n    left_max, right_max = 0, 0\n    water = 0\n    while left < right:\n        if height[left] < height[right]:\n            if height[left] >= left_max:\n                left_max = height[left]\n            else:\n                water += left_max - height[left]\n            left += 1\n        else:\n            if height[right] >= right_max:\n                right_max = height[right]\n            else:\n                water += right_max - height[right]\n            right -= 1\n    return water\n```"
+    },
+    "codex": {
+      "elapsed_s": 5.8,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef trap(height):\n    if not height:\n        return 0\n\n    left, right = 0, len(height) - 1\n    left_max, right_max = 0, 0\n    water = 0\n\n    while left < right:\n        if height[left] < height[right]:\n            if height[left] >= left_max:\n                left_max = height[left]\n            else:\n                water += left_max - height[left]\n            left += 1\n        else:\n            if height[right] >= right_max:\n                right_max = height[right]\n            else:\n                water += right_max - height[right]\n            right -= 1\n\n    return water\n```"
+    }
+  },
+  "最长有效括号": {
+    "bare": {
+      "elapsed_s": 2.4,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef longest_valid_parentheses(s: str) -> int:\n    max_len = 0\n    stack = [-1]\n    for i, ch in enumerate(s):\n        if ch == '(':\n            stack.append(i)\n        else:\n            stack.pop()\n            if not stack:\n                stack.append(i)\n            else:\n                max_len = max(max_len, i - stack[-1])\n    return max_len\n```"
+    },
+    "generic": {
+      "elapsed_s": 2.5,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef longest_valid_parentheses(s: str) -> int:\n    max_len = 0\n    stack = [-1]\n    for i, ch in enumerate(s):\n        if ch == '(':\n            stack.append(i)\n        else:\n            stack.pop()\n            if not stack:\n                stack.append(i)\n            else:\n                max_len = max(max_len, i - stack[-1])\n    return max_len\n```"
+    },
+    "codex": {
+      "elapsed_s": 5.4,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef longest_valid_parentheses(s: str) -> int:\n    max_len = 0\n    stack = [-1]\n    for i, ch in enumerate(s):\n        if ch == '(':\n            stack.append(i)\n        else:\n            stack.pop()\n            if not stack:\n                stack.append(i)\n            else:\n                max_len = max(max_len, i - stack[-1])\n    return max_len\n```"
+    }
+  },
+  "数组第K大元素": {
+    "bare": {
+      "elapsed_s": 2.8,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef find_kth_largest(nums, k):\n    import heapq\n    return heapq.nlargest(k, nums)[-1]\n```"
+    },
+    "generic": {
+      "elapsed_s": 2.0,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef find_kth_largest(nums, k):\n    import heapq\n    return heapq.nlargest(k, nums)[-1]\n```"
+    },
+    "codex": {
+      "elapsed_s": 4.4,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef find_kth_largest(nums, k):\n    import heapq\n    return heapq.nlargest(k, nums)[-1]\n```"
+    }
+  },
+  "最长递增子序列": {
+    "bare": {
+      "elapsed_s": 2.6,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef length_of_lis(nums):\n    if not nums:\n        return 0\n    tails = []\n    for num in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < num:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(num)\n        else:\n            tails[lo] = num\n    return len(tails)\n```"
+    },
+    "generic": {
+      "elapsed_s": 2.5,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef length_of_lis(nums):\n    if not nums:\n        return 0\n    tails = []\n    for num in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < num:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(num)\n        else:\n            tails[lo] = num\n    return len(tails)\n```"
+    },
+    "codex": {
+      "elapsed_s": 5.1,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef length_of_lis(nums):\n    if not nums:\n        return 0\n    tails = []\n    for num in nums:\n        lo, hi = 0, len(tails)\n        while lo < hi:\n            mid = (lo + hi) // 2\n            if tails[mid] < num:\n                lo = mid + 1\n            else:\n                hi = mid\n        if lo == len(tails):\n            tails.append(num)\n        else:\n            tails[lo] = num\n    return len(tails)\n```"
+    }
+  },
+  "编辑距离": {
+    "bare": {
+      "elapsed_s": 3.1,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef min_distance(word1: str, word2: str) -> int:\n    m, n = len(word1), len(word2)\n    dp = [[0] * (n + 1) for _ in range(m + 1)]\n    for i in range(m + 1):\n        dp[i][0] = i\n    for j in range(n + 1):\n        dp[0][j] = j\n    for i in range(1, m + 1):\n        for j in range(1, n + 1):\n            if word1[i - 1] == word2[j - 1]:\n                dp[i][j] = dp[i - 1][j - 1]\n            else:\n                dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])\n    return dp[m][n]\n```"
+    },
+    "generic": {
+      "elapsed_s": 2.7,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef min_distance(word1: str, word2: str) -> int:\n    m, n = len(word1), len(word2)\n    dp = list(range(n + 1))\n    for i in range(1, m + 1):\n        prev = dp[0]\n        dp[0] = i\n        for j in range(1, n + 1):\n            temp = dp[j]\n            if word1[i - 1] == word2[j - 1]:\n                dp[j] = prev\n            else:\n                dp[j] = 1 + min(prev, dp[j], dp[j - 1])\n            prev = temp\n    return dp[n]\n```"
+    },
+    "codex": {
+      "elapsed_s": 5.5,
+      "reasoning": 0,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef min_distance(word1: str, word2: str) -> int:\n    m, n = len(word1), len(word2)\n    dp = list(range(n + 1))\n    for i in range(1, m + 1):\n        prev = dp[0]\n        dp[0] = i\n        for j in range(1, n + 1):\n            temp = dp[j]\n            if word1[i - 1] == word2[j - 1]:\n                dp[j] = prev\n            else:\n                dp[j] = 1 + min(prev, dp[j], dp[j - 1])\n            prev = temp\n    return dp[n]\n```"
+    }
+  }
+}

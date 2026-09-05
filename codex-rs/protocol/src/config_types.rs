@@ -642,6 +642,10 @@ pub enum AltScreenMode {
 #[serde(rename_all = "snake_case")]
 pub enum ModeKind {
     Plan,
+    /// 开发分工优化（Development Division of Labor）：the session agent acts as a
+    /// master controller that decomposes the task across an architecture AI,
+    /// per-task code AIs, and a memoryless review AI, all with isolated contexts.
+    DivisionOfLabor,
     #[default]
     #[serde(
         alias = "code",
@@ -652,18 +656,20 @@ pub enum ModeKind {
     Default,
 }
 
-pub const TUI_VISIBLE_COLLABORATION_MODES: [ModeKind; 2] = [ModeKind::Default, ModeKind::Plan];
+pub const TUI_VISIBLE_COLLABORATION_MODES: [ModeKind; 3] =
+    [ModeKind::Default, ModeKind::Plan, ModeKind::DivisionOfLabor];
 
 impl ModeKind {
     pub const fn display_name(self) -> &'static str {
         match self {
             Self::Plan => "Plan",
+            Self::DivisionOfLabor => "开发分工优化",
             Self::Default => "Default",
         }
     }
 
     pub const fn is_tui_visible(self) -> bool {
-        matches!(self, Self::Plan | Self::Default)
+        matches!(self, Self::Plan | Self::DivisionOfLabor | Self::Default)
     }
 
     pub const fn allows_request_user_input(self) -> bool {
@@ -851,7 +857,7 @@ mod tests {
 
     #[test]
     fn tui_visible_collaboration_modes_match_mode_kind_visibility() {
-        let expected = [ModeKind::Default, ModeKind::Plan];
+        let expected = [ModeKind::Default, ModeKind::Plan, ModeKind::DivisionOfLabor];
         assert_eq!(expected, TUI_VISIBLE_COLLABORATION_MODES);
 
         for mode in TUI_VISIBLE_COLLABORATION_MODES {

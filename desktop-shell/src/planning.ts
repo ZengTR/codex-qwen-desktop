@@ -86,6 +86,14 @@ export type ReviewGateDecision =
 /** Verified DashScope / QwenCloud Max ID used for planning turns. */
 export const PLANNER_MODEL_ID = "qwen3.8-max";
 
+/**
+ * Independent model for Phase 4 review turns. Review re-checks the coder's
+ * claimed changes against the actual workspace, so it must not be the same
+ * model that produced the code (avoids same-model self-review / confirmation
+ * bias) and should be at least as capable.
+ */
+export const REVIEWER_MODEL_ID = "qwen3.8-max";
+
 const ASSISTANT_EXCERPT_MAX = 1200;
 
 export const PLAN_JSON_SCHEMA_HINT = `{
@@ -253,9 +261,11 @@ export const REVIEW_JSON_SCHEMA_HINT = `{
 }`;
 
 /**
- * Post-step review prompt: structured JSON only (no tools / no further edits).
- * Note: true pre-write gating is not possible when apply_patch runs mid-turn;
- * this reviews after the step turn and gates advancing.
+ * Post-step review prompt: structured JSON verdict from an independent reviewer.
+ * The reviewer may gather evidence with read-only tools (read files, git diff/
+ * status) to cross-check the coder's claimed changes, but must never edit the
+ * workspace. Note: true pre-write gating is not possible when apply_patch runs
+ * mid-turn; this reviews after the step turn and gates advancing.
  */
 export function buildStepReviewPrompt(args: {
   userRequest: string;
@@ -266,10 +276,31 @@ export function buildStepReviewPrompt(args: {
   const { userRequest, plan, stepIndex, stepResult } = args;
   const step = plan.steps[stepIndex];
   const n = stepIndex + 1;
+  // Cap the injected file list; each file is also re-opened by the reviewer,
+  // so an unbounded list would blow past the model-visible context budget.
+  const claimedFiles = stepResult.filesChanged.length
+    ? stepResult.filesChanged
+        .slice(0, 20)
+        .map((f) => `- ${f}`)
+        .join("\n")
+    : "(none recorded)";
   return [
-    "You are a strict code reviewer for a single completed plan step.",
-    "Do NOT modify files, run tools, or apply patches. Read-only judgment only.",
+    "You are a strict, independent code reviewer for a single completed plan step.",
+    "You may use READ-ONLY inspection only: open/read the changed files,",
+    "run `git status --short`, `git diff --stat`, and `git diff -- <path>` for evidence.",
+    "You MUST NOT modify files, apply_patch, or run any write/format/delete command.",
+    "Read-only evidence gathering only — never edit the workspace.",
     "Produce ONLY a single JSON object (no markdown fences, no prose outside JSON).",
+    "",
+    "Evidence cross-check (anti-hallucination — REQUIRED before judging):",
+    "1. For every path in filesChanged, open the file (or `git diff -- <path>`) and",
+    "   confirm the change is actually present and matches the reported outcome.",
+    "2. Run `git status --short`; if the step claims edits but no change exists on disk,",
+    "   flag a hard issue (fabricated or unsaved change).",
+    "3. If filesChanged is empty but the step claims to have changed files, treat the",
+    "   claim as unverified and flag a hard issue unless git status/diff shows no edits.",
+    "4. Never trust the assistant excerpt or outcome text alone — verify against the",
+    "   actual workspace before setting ok=true.",
     "",
     "Check for: syntax/type errors, missing edge cases, broken conventions,",
     "incomplete verification vs the step's verification field, and obvious bugs.",
@@ -278,36 +309,41 @@ export function buildStepReviewPrompt(args: {
     "severity \"hard\" = must fix before continuing; \"soft\" = warning only.",
     "Set ok=true only when there are no hard issues.",
     "",
-    "Diff / toolchain expectations (judgment only — do not run tools):",
+    "Reported diff/toolchain expectations (what the coder was asked to produce — verify them):",
     DIFF_OUTPUT_GUIDANCE,
     "",
     "JSON shape:",
     REVIEW_JSON_SCHEMA_HINT,
     "",
     "User request:",
-    userRequest.trim(),
+    truncateText(userRequest, 2000),
     "",
     "Plan summary:",
-    plan.summary,
+    truncateText(plan.summary, 500),
     "",
     `Step under review (${n}/${plan.steps.length}):`,
-    JSON.stringify(step, null, 2),
+    truncateText(JSON.stringify(step, null, 2), 1500),
     "",
     "Step turn outcome:",
-    JSON.stringify(
-      {
-        status: stepResult.status,
-        outcome: stepResult.outcome,
-        filesChanged: stepResult.filesChanged,
-        error: stepResult.error ?? null,
-        assistantExcerpt: stepResult.assistantExcerpt ?? null,
-      },
-      null,
-      2,
+    truncateText(
+      JSON.stringify(
+        {
+          status: stepResult.status,
+          outcome: stepResult.outcome,
+          error: stepResult.error ?? null,
+          assistantExcerpt: stepResult.assistantExcerpt ?? null,
+        },
+        null,
+        2,
+      ),
+      2000,
     ),
     "",
-    "If filesChanged is empty, judge from the assistant excerpt and step goals;",
-    "still flag hard issues when the step clearly failed its verification.",
+    "Claimed changed files (verify each against the workspace):",
+    claimedFiles,
+    "",
+    "If filesChanged is empty, inspect git status/diff yourself before trusting the",
+    "step's outcome; still flag hard issues when the step clearly failed its verification.",
   ].join("\n");
 }
 

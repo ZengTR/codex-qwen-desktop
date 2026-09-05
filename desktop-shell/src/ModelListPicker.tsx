@@ -64,9 +64,6 @@ export function ModelListPicker({
       className={`model-list-picker${open ? " is-open" : ""}`}
       ref={rootRef}
     >
-      <span className="model-list-field-label" aria-hidden="true">
-        模型
-      </span>
       <button
         type="button"
         className="model-list-trigger"

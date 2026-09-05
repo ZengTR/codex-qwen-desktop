@@ -1,0 +1,117 @@
+{
+  "旋转数组查找(含重复)": {
+    "bare": {
+      "elapsed_s": 124.3,
+      "reasoning": 6000,
+      "correct": false,
+      "detail": "未定义 search",
+      "answer": ""
+    },
+    "generic": {
+      "elapsed_s": 20.1,
+      "reasoning": 815,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def search(nums, target):\n    left, right = 0, len(nums) - 1\n\n    while left <= right:\n        mid = (left + right) // 2\n\n        if nums[mid] == target:\n            return True\n\n        if nums[left] == nums[mid] == nums[right]:\n            left += 1\n            right -= 1\n        elif nums[left] <= nums[mid]:\n            if nums[left] <= target < nums[mid]:\n                right = mid - 1\n            else:\n                left = mid + 1\n        else:\n            if nums[mid] < target <= nums[right]:\n                left = mid + 1\n            else:\n                right = mid - 1\n\n    return False"
+    },
+    "codex": {
+      "elapsed_s": 11.6,
+      "reasoning": 300,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef search(nums, target):\n    lo, hi = 0, len(nums) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if nums[mid] == target:\n            return True\n        if nums[lo] == nums[mid] == nums[hi]:\n            lo += 1\n            hi -= 1\n        elif nums[lo] <= nums[mid]:\n            if nums[lo] <= target < nums[mid]:\n                hi = mid - 1\n            else:\n                lo = mid + 1\n        else:\n            if nums[mid] < target <= nums[hi]:\n                lo = mid + 1\n            else:\n                hi = mid - 1\n    return False\n```"
+    }
+  },
+  "缺失的最小正整数": {
+    "bare": {
+      "elapsed_s": 20.2,
+      "reasoning": 810,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def first_missing_positive(nums):\n    n = len(nums)\n    for i in range(n):\n        while 1 <= nums[i] <= n and nums[nums[i] - 1] != nums[i]:\n            j = nums[i] - 1\n            nums[i], nums[j] = nums[j], nums[i]\n    for i in range(n):\n        if nums[i] != i + 1:\n            return i + 1\n    return n + 1"
+    },
+    "generic": {
+      "elapsed_s": 16.5,
+      "reasoning": 645,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef first_missing_positive(nums):\n    n = len(nums)\n    for i in range(n):\n        while 1 <= nums[i] <= n and nums[nums[i] - 1] != nums[i]:\n            correct = nums[i] - 1\n            nums[i], nums[correct] = nums[correct], nums[i]\n    for i in range(n):\n        if nums[i] != i + 1:\n            return i + 1\n    return n + 1\n```"
+    },
+    "codex": {
+      "elapsed_s": 23.5,
+      "reasoning": 971,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef first_missing_positive(nums):\n    n = len(nums)\n    for i in range(n):\n        while 1 <= nums[i] <= n and nums[nums[i] - 1] != nums[i]:\n            j = nums[i] - 1\n            nums[i], nums[j] = nums[j], nums[i]\n    for i in range(n):\n        if nums[i] != i + 1:\n            return i + 1\n    return n + 1\n```"
+    }
+  },
+  "整数反转(溢出)": {
+    "bare": {
+      "elapsed_s": 10.9,
+      "reasoning": 387,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def reverse_int(x):\n    sign = -1 if x < 0 else 1\n    rev = int(str(abs(x))[::-1]) * sign\n    if rev < -2**31 or rev > 2**31 - 1:\n        return 0\n    return rev"
+    },
+    "generic": {
+      "elapsed_s": 13.0,
+      "reasoning": 485,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef reverse_int(x: int) -> int:\n    sign = -1 if x < 0 else 1\n    rev = sign * int(str(abs(x))[::-1])\n    return rev if -2**31 <= rev <= 2**31 - 1 else 0\n```"
+    },
+    "codex": {
+      "elapsed_s": 10.2,
+      "reasoning": 238,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef reverse_int(x):\n    sign = -1 if x < 0 else 1\n    rev = sign * int(str(abs(x))[::-1])\n    return rev if -2**31 <= rev <= 2**31 - 1 else 0\n```"
+    }
+  },
+  "字符串转整数atoi": {
+    "bare": {
+      "elapsed_s": 50.4,
+      "reasoning": 2199,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def my_atoi(s: str) -> int:\n    INT_MAX = 2**31 - 1\n    INT_MIN = -2**31\n\n    i = 0\n    n = len(s)\n\n    while i < n and s[i] == ' ':\n        i += 1\n\n    sign = 1\n    if i < n and s[i] == '+':\n        i += 1\n    elif i < n and s[i] == '-':\n        sign = -1\n        i += 1\n\n    result = 0\n    limit = INT_MAX if sign == 1 else -INT_MIN\n\n    while i < n and '0' <= s[i] <= '9':\n        digit = ord(s[i]) - 48\n        if result > (limit - digit) // 10:\n            return INT_MAX if sign == 1 else INT_MIN\n        result = result * 10 + digit\n        i += 1\n\n    return sign * result"
+    },
+    "generic": {
+      "elapsed_s": 12.1,
+      "reasoning": 395,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def my_atoi(s: str) -> int:\n    i, n = 0, len(s)\n    while i < n and s[i] == ' ':\n        i += 1\n\n    sign = 1\n    if i < n and s[i] in '+-':\n        if s[i] == '-':\n            sign = -1\n        i += 1\n\n    num = 0\n    while i < n and s[i].isdigit():\n        num = num * 10 + ord(s[i]) - ord('0')\n        i += 1\n\n    num *= sign\n    INT_MIN, INT_MAX = -2 ** 31, 2 ** 31 - 1\n\n    if num < INT_MIN:\n        return INT_MIN\n    if num > INT_MAX:\n        return INT_MAX\n    return num"
+    },
+    "codex": {
+      "elapsed_s": 20.7,
+      "reasoning": 574,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef my_atoi(s: str) -> int:\n    INT_MAX = 2**31 - 1\n    INT_MIN = -2**31\n\n    i, n = 0, len(s)\n\n    # 跳过前导空格\n    while i < n and s[i] == ' ':\n        i += 1\n\n    # 读取可选的正负号\n    sign = 1\n    if i < n and s[i] in '+-':\n        if s[i] == '-':\n            sign = -1\n        i += 1\n\n    # 逐位读取数字，遇到非数字即截断\n    num = 0\n    while i < n and '0' <= s[i] <= '9':\n        num = num * 10 + (ord(s[i]) - ord('0'))\n        i += 1\n\n    # 钳制到 32 位有符号整数范围\n    result = sign * num\n    if result > INT_MAX:\n        return INT_MAX\n    if result < INT_MIN:\n        return INT_MIN\n    return result\n```\n\n处理顺序：前导空格 → 符号位 → 连续数字（首个非数字即停）→ 溢出钳制。空串、纯空格、无数字等情况都会自然落到 `num = 0` 返回 0。"
+    }
+  },
+  "平方根向下取整": {
+    "bare": {
+      "elapsed_s": 13.3,
+      "reasoning": 518,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef my_sqrt(x: int) -> int:\n    low, high = 0, x\n    while low <= high:\n        mid = (low + high) // 2\n        if mid * mid <= x:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return high\n```"
+    },
+    "generic": {
+      "elapsed_s": 5.3,
+      "reasoning": 126,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef my_sqrt(x: int) -> int:\n    left, right, ans = 0, x, 0\n    while left <= right:\n        mid = (left + right) // 2\n        if mid * mid <= x:\n            ans = mid\n            left = mid + 1\n        else:\n            right = mid - 1\n    return ans\n```"
+    },
+    "codex": {
+      "elapsed_s": 23.2,
+      "reasoning": 916,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef my_sqrt(x):\n    if x < 2:\n        return x\n    r = x\n    while r * r > x:\n        r = (r + x // r) // 2\n    return r\n```\n\n整数版牛顿迭代，无浮点误差，对任意大整数都正确。"
+    }
+  }
+}

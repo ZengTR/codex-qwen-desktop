@@ -605,6 +605,9 @@ impl ChatWidget {
         }
         match self.active_mode_kind() {
             ModeKind::Plan => Some(CollaborationModeIndicator::Plan),
+            // 开发分工优化 behaves like Default for the footer indicator; the
+            // mode name still shows through `collaboration_mode_label`.
+            ModeKind::DivisionOfLabor => None,
             ModeKind::Default => None,
         }
     }

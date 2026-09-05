@@ -469,6 +469,17 @@ impl ModelProviderInfo {
         self.name == AMAZON_BEDROCK_PROVIDER_NAME
     }
 
+    /// True for the built-in Qwen/DashScope provider, or a user-defined provider
+    /// whose base URL actually points at DashScope. Matching on `env_key` alone
+    /// is avoided because a custom provider may reuse `DASHSCOPE_API_KEY` for a
+    /// different backend.
+    pub fn is_qwen(&self) -> bool {
+        self.name == QWEN_PROVIDER_NAME
+            || self.base_url.as_deref().is_some_and(|u| {
+                u.contains("dashscope.aliyuncs.com") || u.contains("dashscope-intl.aliyuncs.com")
+            })
+    }
+
     pub fn has_command_auth(&self) -> bool {
         self.auth.is_some()
     }

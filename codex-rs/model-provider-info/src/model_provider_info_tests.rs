@@ -503,3 +503,33 @@ refresh_interval_ms = 0
     assert_eq!(auth.refresh_interval_ms, 0);
     assert_eq!(auth.refresh_interval(), None);
 }
+
+#[test]
+fn test_is_qwen() {
+    // Built-in Qwen provider is recognized by name.
+    assert!(ModelProviderInfo::create_qwen_provider(/*base_url*/ None).is_qwen());
+    // OpenAI and Bedrock are not Qwen.
+    assert!(!ModelProviderInfo::create_openai_provider(/*base_url*/ None).is_qwen());
+    assert!(!ModelProviderInfo::create_amazon_bedrock_provider(/*aws*/ None).is_qwen());
+    // A custom provider whose base URL points at DashScope is Qwen.
+    let dashscope_cn = ModelProviderInfo {
+        name: "Custom".into(),
+        base_url: Some("https://dashscope.aliyuncs.com/compatible-mode/v1".into()),
+        ..ModelProviderInfo::create_openai_provider(/*base_url*/ None)
+    };
+    assert!(dashscope_cn.is_qwen());
+    let dashscope_intl = ModelProviderInfo {
+        name: "Custom".into(),
+        base_url: Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1".into()),
+        ..ModelProviderInfo::create_openai_provider(/*base_url*/ None)
+    };
+    assert!(dashscope_intl.is_qwen());
+    // Reusing DASHSCOPE_API_KEY for a non-DashScope base URL is NOT Qwen.
+    let non_dashscope = ModelProviderInfo {
+        name: "Custom".into(),
+        base_url: Some("https://api.example.com/v1".into()),
+        env_key: Some(QWEN_ENV_KEY.into()),
+        ..ModelProviderInfo::create_openai_provider(/*base_url*/ None)
+    };
+    assert!(!non_dashscope.is_qwen());
+}

@@ -26,6 +26,9 @@ impl CollaborationModeState {
             catalog_messages.and_then(|messages| match collaboration_mode.mode {
                 ModeKind::Default => messages.default.as_ref(),
                 ModeKind::Plan => messages.plan.as_ref(),
+                // No model-catalog message slot for this mode yet; the preset's
+                // developer_instructions carry the orchestration protocol.
+                ModeKind::DivisionOfLabor => None,
             });
 
         Self {

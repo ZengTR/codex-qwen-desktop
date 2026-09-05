@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -67,14 +66,6 @@ import {
   upsertDiffCards,
 } from "./fileChangeCards";
 import {
-  applyShellModeToDom,
-  loadShellMode,
-  saveShellMode,
-  type ShellMode,
-} from "./collabMode";
-import { ModeSwitch } from "./ModeSwitch";
-import { CollabPanel } from "./CollabPanel";
-import {
   adapterMarkStepCompletedByReviewer,
   adapterOnNotification,
   adapterOnSession,
@@ -111,25 +102,12 @@ import {
   type ImageAttachment,
 } from "./imageAttachments";
 import {
-  coderTurnPrompt,
-  planCollabPipeline,
-  stubRetryPipeline,
-  withOrchestratorPhase,
-} from "./orchestrator";
-import type { CollabRoleId, OrchestratorPipeline } from "./orchestratorTypes";
-import {
-  emptyMcpInventory,
-  fetchMcpInventory,
-  isMcpInventoryFresh,
-  type McpInventory,
-} from "./mcpStatus";
-import { resolveCodexConfigPath } from "./codexConfig";
-import {
   DEFAULT_THREAD_SANDBOX,
   WORKSPACE_WRITE_SANDBOX_POLICY,
   isReadOnlySandbox,
   sandboxLabelZh,
 } from "./sandbox";
+import { ContextCircle, type ContextUsage } from "./contextCircle";
 
 type ChatRole =
   | "user"
@@ -225,6 +203,7 @@ type ThreadSummary = {
   preview?: string | null;
   modelProvider?: string | null;
   updatedAt?: number | null;
+  cwd?: string | null;
 };
 
 /** Right-click menu over the session sidebar. */
@@ -235,6 +214,11 @@ type SessionCtxMenu =
 type PendingThreadDelete = {
   threadId: string;
   preview?: string | null;
+};
+
+type PendingThreadRename = {
+  threadId: string;
+  currentName: string;
 };
 
 type ApprovalRequest = {
@@ -254,6 +238,30 @@ const DEFAULT_MODEL = AUTO_MODEL_ID;
 const LAST_THREAD_KEY = "codex-qwen-last-thread-id";
 /** Approval gate preference: ask every time, or auto-accept non-high-risk. */
 const APPROVAL_PREF_KEY = "codex-qwen-approval-pref";
+/** Local-only display names for threads (app-server has no rename RPC). */
+const THREAD_NAMES_KEY = "codex-qwen-thread-names";
+
+function loadThreadNames(): Record<string, string> {
+  try {
+    const v = localStorage.getItem(THREAD_NAMES_KEY);
+    return v ? (JSON.parse(v) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistThreadName(id: string, name: string) {
+  try {
+    const map = loadThreadNames();
+    const trimmed = name.trim();
+    if (trimmed) map[id] = trimmed;
+    else delete map[id];
+    localStorage.setItem(THREAD_NAMES_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
 
 type ApprovalPref = "ask" | "auto_safe";
 
@@ -605,6 +613,9 @@ export default function App() {
   const [autoHint, setAutoHint] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>(MODEL_IDS);
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [threadNames, setThreadNames] = useState<Record<string, string>>(
+    () => loadThreadNames(),
+  );
   const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -632,33 +643,22 @@ export default function App() {
   /** Whether AI must ask before ordinary (non-high-risk) operations. */
   const [approvalPref, setApprovalPref] = useState<ApprovalPref>(loadApprovalPref);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** Mode chrome is imperative + ModeSwitch-local; App only keeps a ref for send paths. */
-  const initialShellMode = useMemo(() => loadShellMode(), []);
-  const [mcpInventory, setMcpInventory] = useState<McpInventory>(emptyMcpInventory);
-  const [mcpRefreshing, setMcpRefreshing] = useState(false);
-  const [codexConfigPath, setCodexConfigPath] = useState(
-    "%USERPROFILE%\\.codex\\config.toml",
-  );
+  const [moreOpen, setMoreOpen] = useState(false);
   /** Active thread sandbox label (from thread/start|resume). */
   const [sandboxLabel, setSandboxLabel] = useState("沙盒未知");
-  const [collabPipeline, setCollabPipeline] =
-    useState<OrchestratorPipeline | null>(null);
-  const [collabSelectedRole, setCollabSelectedRole] =
-    useState<CollabRoleId | null>("coder");
   const [sessionCtxMenu, setSessionCtxMenu] = useState<SessionCtxMenu | null>(
     null,
   );
   const [pendingThreadDelete, setPendingThreadDelete] =
     useState<PendingThreadDelete | null>(null);
+  const [pendingThreadRename, setPendingThreadRename] =
+    useState<PendingThreadRename | null>(null);
+  const [renameText, setRenameText] = useState("");
   const [deletingThread, setDeletingThread] = useState(false);
-  const shellModeRef = useRef<ShellMode>(initialShellMode);
+  /** Latest context-window usage (used tokens vs model context window). */
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
-  const collabHostRef = useRef<HTMLDivElement | null>(null);
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const mcpAbortRef = useRef<AbortController | null>(null);
-  const mcpFetchGenRef = useRef(0);
-  const mcpInventoryRef = useRef(mcpInventory);
-  const lastGoodMcpRef = useRef<McpInventory>(emptyMcpInventory());
   const sessionCtxMenuRef = useRef<HTMLDivElement | null>(null);
   const streamMap = useRef<Map<string, string>>(new Map());
   const thinkingMap = useRef<Map<string, string>>(new Map());
@@ -671,7 +671,13 @@ export default function App() {
   /** In-memory cache so switching sessions keeps UI history without re-fetch. */
   const messageCache = useRef<Map<string, ChatMessage[]>>(new Map());
   const threadIdRef = useRef<string | null>(null);
+  /** Isolated thread hosting the current step review turn (P0: keep review
+   *  history out of the coding thread's server-side incremental context). */
+  const reviewThreadIdRef = useRef<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // True while the user is near the bottom; new messages auto-scroll only then,
+  // so reading older messages isn't interrupted by streaming tokens.
+  const stickToBottomRef = useRef(true);
   const turnPhaseRef = useRef<TurnPhase>("idle");
   const activePlanMsgIdRef = useRef<string | null>(null);
   const pendingUserRequestRef = useRef<string>("");
@@ -685,7 +691,7 @@ export default function App() {
   const dictationFinalRef = useRef("");
   const inputRef = useRef(input);
   const approvalPrefRef = useRef(approvalPref);
-  const settingsRootRef = useRef<HTMLDivElement>(null);
+  const moreRootRef = useRef<HTMLDivElement>(null);
   /** Always point at latest handler — mount effect listens once. */
   const handleNotificationRef = useRef<(note: ServerNotification) => void>(
     () => undefined,
@@ -695,131 +701,27 @@ export default function App() {
     approvalPrefRef.current = approvalPref;
   }, [approvalPref]);
 
+  // A fresh thread has no context usage yet; drop the previous thread's ring.
   useEffect(() => {
-    mcpInventoryRef.current = mcpInventory;
-    if (
-      mcpInventory.state === "ok" ||
-      mcpInventory.state === "empty" ||
-      mcpInventory.state === "error"
-    ) {
-      lastGoodMcpRef.current = mcpInventory;
-    }
-  }, [mcpInventory]);
-
-  const refreshMcp = useCallback(
-    async (opts?: { force?: boolean }) => {
-      if (!ready) return;
-      if (!opts?.force && isMcpInventoryFresh(mcpInventoryRef.current)) {
-        return;
-      }
-
-      mcpAbortRef.current?.abort();
-      const ac = new AbortController();
-      mcpAbortRef.current = ac;
-      const gen = ++mcpFetchGenRef.current;
-
-      setMcpRefreshing(true);
-      setMcpInventory((prev) => ({
-        ...prev,
-        state: "loading",
-        detail: "正在检查 MCP…",
-      }));
-
-      try {
-        const inv = await fetchMcpInventory(rpc, {
-          threadId: threadIdRef.current,
-          configPath: codexConfigPath,
-          signal: ac.signal,
-        });
-        if (gen !== mcpFetchGenRef.current || ac.signal.aborted) return;
-        setMcpInventory(inv);
-      } catch (err) {
-        if (
-          ac.signal.aborted ||
-          (err instanceof DOMException && err.name === "AbortError")
-        ) {
-          return;
-        }
-        if (gen !== mcpFetchGenRef.current) return;
-        setMcpInventory({
-          ...emptyMcpInventory(),
-          state: "error",
-          detail: "MCP 状态查询失败",
-          error: String(err),
-          checkedAt: Date.now(),
-        });
-      } finally {
-        if (gen === mcpFetchGenRef.current) {
-          setMcpRefreshing(false);
-          if (mcpAbortRef.current === ac) mcpAbortRef.current = null;
-        }
-      }
-    },
-    [ready, codexConfigPath],
-  );
-
-  const openMcpConfig = useCallback(async () => {
-    try {
-      const path =
-        codexConfigPath || (await resolveCodexConfigPath(invoke));
-      await invoke("open_path", { path });
-    } catch (err) {
-      setError(`无法打开 config.toml：${err}`);
-    }
-  }, [codexConfigPath]);
-
-  const forceRefreshMcp = useCallback(() => {
-    void refreshMcp({ force: true });
-  }, [refreshMcp]);
-
-  const handleOpenMcpConfig = useCallback(() => {
-    void openMcpConfig();
-  }, [openMcpConfig]);
-
-  const handleCollabStubRetry = useCallback(() => {
-    setCollabPipeline((prev) => (prev ? stubRetryPipeline(prev) : prev));
-  }, []);
-
-  /** Mode toggle must not setState on App — avoids re-rendering the message tree. */
-  const handleShellModeChange = useCallback((next: ShellMode) => {
-    if (next === shellModeRef.current) return;
-    shellModeRef.current = next;
-    applyShellModeToDom(next, {
-      app: appRef.current,
-      collabHost: collabHostRef.current,
-      textarea: composerTextareaRef.current,
-    });
-    queueMicrotask(() => saveShellMode(next));
-  }, []);
-
-  useLayoutEffect(() => {
-    applyShellModeToDom(shellModeRef.current, {
-      app: appRef.current,
-      collabHost: collabHostRef.current,
-      textarea: composerTextareaRef.current,
-    });
-    return () => {
-      document.documentElement.classList.remove("mode-assist", "mode-collab");
-      document.body.classList.remove("mode-assist", "mode-collab");
-    };
-  }, []);
+    setContextUsage(null);
+  }, [threadId]);
 
   useEffect(() => {
-    void resolveCodexConfigPath(invoke).then(setCodexConfigPath);
-  }, []);
-
-  useEffect(() => {
-    if (!settingsOpen) return;
+    if (!moreOpen && !settingsOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (
-        settingsRootRef.current &&
-        !settingsRootRef.current.contains(e.target as Node)
+        moreRootRef.current &&
+        !moreRootRef.current.contains(e.target as Node)
       ) {
+        setMoreOpen(false);
         setSettingsOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSettingsOpen(false);
+      if (e.key === "Escape") {
+        setMoreOpen(false);
+        setSettingsOpen(false);
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -827,7 +729,7 @@ export default function App() {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [settingsOpen]);
+  }, [moreOpen, settingsOpen]);
 
   useEffect(() => {
     if (!sessionCtxMenu) return;
@@ -1118,6 +1020,23 @@ export default function App() {
     }
   }, [appendLog]);
 
+  /** 按 cwd 把会话聚成「工作区 → 会话」两层；无 cwd 的归「未分组」。 */
+  const workspaceGroups = useMemo(() => {
+    const map = new Map<string, ThreadSummary[]>();
+    for (const t of threads) {
+      const key = t.cwd ?? "";
+      const list = map.get(key);
+      if (list) list.push(t);
+      else map.set(key, [t]);
+    }
+    return Array.from(map.entries()).map(([cwd, list]) => {
+      const folderName = cwd
+        ? cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
+        : "未分组";
+      return { cwd, folderName, threads: list };
+    });
+  }, [threads]);
+
   const applyThreadHistory = useCallback(
     (
       id: string,
@@ -1320,7 +1239,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    const el = listRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      stickToBottomRef.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (stickToBottomRef.current) {
+      listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    }
   }, [messages, diffs]);
 
   useEffect(() => {
@@ -1340,8 +1272,8 @@ export default function App() {
           ...copy[idx],
           text,
           streaming,
-          // Keep open while live so content is not hidden behind a collapsed summary.
-          collapsed: streaming ? false : (copy[idx].collapsed ?? true),
+          // 默认折叠；仅当用户曾显式展开（collapsed === false）时保持展开。
+          collapsed: copy[idx].collapsed ?? true,
         };
         return pinTailMessages(copy);
       }
@@ -1352,7 +1284,7 @@ export default function App() {
           role: "thinking",
           text,
           streaming,
-          collapsed: !streaming,
+          collapsed: true,
         },
       ]);
     });
@@ -1681,6 +1613,14 @@ export default function App() {
       return;
     }
     if (method === "thread/tokenUsage/updated") {
+      // Ignore notifications that belong to a thread we already left.
+      if (
+        params?.threadId &&
+        threadIdRef.current &&
+        params.threadId !== threadIdRef.current
+      ) {
+        return;
+      }
       const tokens = parseTokenUsage(params);
       if (tokens) {
         bumpTrace((tr) => ({
@@ -1689,6 +1629,21 @@ export default function App() {
           tokens,
           costCny: estimateCostCny(tokens),
         }));
+        const contextWindow = Number(
+          params?.tokenUsage?.modelContextWindow ??
+            params?.tokenUsage?.model_context_window ??
+            0,
+        );
+        if (Number.isFinite(contextWindow) && contextWindow > 0) {
+          setContextUsage({
+            usedTokens: tokens.totalTokens,
+            contextWindow,
+            inputTokens: tokens.inputTokens,
+            cachedInputTokens: tokens.cachedInputTokens,
+            outputTokens: tokens.outputTokens,
+            reasoningTokens: tokens.reasoningTokens,
+          });
+        }
       }
       return;
     }
@@ -1758,17 +1713,6 @@ export default function App() {
         void onVerifyTurnCompleted(params);
         return;
       }
-      if (shellModeRef.current === "collab") {
-        setCollabPipeline((prev) =>
-          prev
-            ? withOrchestratorPhase(
-                prev,
-                "done",
-                "编码回合已结束；审查/测试仍为本地脚手架",
-              )
-            : prev,
-        );
-      }
       recoveryRef.current = onStreamRetryRecovered(recoveryRef.current);
       recoveryRef.current = onTurnIdle(recoveryRef.current);
       resumeCountRef.current = 0;
@@ -1779,7 +1723,9 @@ export default function App() {
     }
     if (method === "thread/started") {
       const id = params?.thread?.id;
-      if (id) setThreadId(String(id));
+      // Isolated review threads are transient; never switch the coding thread
+      // away from the active session because of one.
+      if (id && id !== reviewThreadIdRef.current) setThreadId(String(id));
     }
     if (method === "thread/deleted") {
       const id = params?.threadId != null ? String(params.threadId) : "";
@@ -1843,17 +1789,6 @@ export default function App() {
         }
         // Hard fail — existing plan pause UX + recovery gate
         setError(message);
-        if (shellModeRef.current === "collab") {
-          setCollabPipeline((prev) =>
-            prev
-              ? withOrchestratorPhase(
-                  prev,
-                  "error",
-                  `协作执行出错：${params?.message ?? "unknown"}`,
-                )
-              : prev,
-          );
-        }
         const run = planRunRef.current;
         if (run?.phase === "running") {
           pausePlanRunOnError(message);
@@ -2083,6 +2018,48 @@ export default function App() {
     await startStepTurn(next);
   }
 
+  /** Create an isolated thread for the review turn so review history (prompt,
+   *  reasoning, JSON dump) never pollutes the coding thread's server-side
+   *  incremental context — P0 review finding. */
+  async function startReviewThread(
+    model: string,
+    provider: string,
+  ): Promise<string> {
+    // Clean up any leftover isolated thread from a previous review (e.g. one
+    // interrupted instead of completing).
+    cleanupReviewThread();
+    const result = await rpc<{
+      thread?: { id?: string; sandbox?: unknown };
+      sandbox?: unknown;
+    }>("thread/start", {
+      model,
+      modelProvider: provider,
+      cwd: cwdRef.current || null,
+      approvalPolicy: "on-request",
+      sandbox: DEFAULT_THREAD_SANDBOX,
+    });
+    const id = result?.thread?.id;
+    if (!id) throw new Error("thread/start returned no id");
+    reviewThreadIdRef.current = id;
+    // The app-server broadcasts a thread/started notification for every new
+    // thread; it may arrive before we recorded the review id above and flip
+    // the coding thread ref. Restore it (no-op when the handler filtered it).
+    const codingId = threadIdRef.current;
+    if (codingId && codingId !== id) setThreadId(codingId);
+    appendLog(`review thread/start → ${id.slice(0, 8)}… · ${model}`);
+    return id;
+  }
+
+  /** Archive the isolated review thread (best effort) so it doesn't linger. */
+  function cleanupReviewThread() {
+    const id = reviewThreadIdRef.current;
+    reviewThreadIdRef.current = null;
+    if (!id) return;
+    void rpc("thread/archive", { threadId: id }).catch((err) =>
+      appendLog(`review thread cleanup failed: ${err}`),
+    );
+  }
+
   async function startReviewTurn(run: PlanRunState, stepResult: StepResult) {
     const step = run.plan.steps[run.currentIndex];
     const reviewing: PlanRunState = {
@@ -2105,22 +2082,30 @@ export default function App() {
     setBusy(true);
     clearStreamState();
     try {
-      const id = await ensureThread();
+      // Follow the user's selected / Auto model rather than a hardcoded reviewer
+      // model; a hardcoded ID breaks on providers that don't host it.
+      const pick = pickWire(run.userRequest);
+      const reviewModel = pick.modelId;
+      const reviewThreadId = await startReviewThread(
+        reviewModel,
+        pick.provider,
+      );
       await startAgentTurn({
-        threadId: id,
+        threadId: reviewThreadId,
         text: buildStepReviewPrompt({
           userRequest: run.userRequest,
           plan: run.plan,
           stepIndex: run.currentIndex,
           stepResult,
         }),
-        model: pickWire(run.userRequest).modelId,
-        note: `review step ${run.currentIndex + 1}/${run.plan.steps.length} "${step.title}"`,
+        model: reviewModel,
+        note: `review step ${run.currentIndex + 1}/${run.plan.steps.length} "${step.title}" · ${reviewModel}`,
       });
       // Note: do not also call review/start here — a concurrent review turn's
       // turn/completed would race the JSON gate. Users can still run /review
       // manually after a pause or when idle.
     } catch (err) {
+      cleanupReviewThread();
       pauseOnReviewParse(reviewing, String(err));
       setError(String(err));
     }
@@ -2129,6 +2114,7 @@ export default function App() {
   async function onReviewTurnCompleted(_params: any) {
     const run = planRunRef.current;
     if (!run || run.phase !== "reviewing" || !run.pendingResult) {
+      cleanupReviewThread();
       setPhase("idle");
       setBusy(false);
       return;
@@ -2168,6 +2154,7 @@ export default function App() {
           files: reviewed.filesChanged,
         }).catch((err) => appendLog(`task completed mark failed: ${err}`));
       }
+      cleanupReviewThread();
       await advanceAfterReview(run, reviewed);
       return;
     }
@@ -2202,6 +2189,7 @@ export default function App() {
           ? `审查警告 Step ${run.currentIndex + 1}/${run.plan.steps.length}`
           : `审查阻断 Step ${run.currentIndex + 1}/${run.plan.steps.length}`,
     });
+    cleanupReviewThread();
     setPhase("step_paused");
     setBusy(false);
     refreshThreads();
@@ -2329,7 +2317,7 @@ export default function App() {
           role: "trace" as const,
           text: formatTraceSummary(trace),
           turnTrace: { ...trace, timeline: [...trace.timeline] },
-          collapsed: false,
+          collapsed: true,
         },
       ]);
     });
@@ -3054,72 +3042,6 @@ export default function App() {
     await startStepTurn(run);
   }
 
-  /** Collab-mode path: plan local pipeline, then run Codex CLI as Coder. */
-  async function dispatchCollabTurn(
-    text: string,
-    opts?: { skipAppendUser?: boolean; images?: ImageAttachment[] },
-  ) {
-    const images = opts?.images ?? [];
-    setDiffs([]);
-    if (!opts?.skipAppendUser) {
-      setMessages((m) => [
-        ...m,
-        {
-          id: uid("u"),
-          role: "user",
-          text: text || formatAttachmentSummary(images),
-          images: images.length ? images : undefined,
-        },
-      ]);
-    }
-
-    let pipeline = planCollabPipeline(text, workspaceProbeRef.current);
-    pipeline = withOrchestratorPhase(
-      pipeline,
-      "analyzing",
-      "本地 Orchestrator 正在分析任务难度与上下文…",
-    );
-    setCollabPipeline(pipeline);
-
-    pipeline = withOrchestratorPhase(
-      pipeline,
-      "planning",
-      "本地 Orchestrator 正在分配角色与模型…",
-    );
-    setCollabPipeline(pipeline);
-
-    setBusy(true);
-    setPhase("executing");
-    pipeline = withOrchestratorPhase(
-      pipeline,
-      "coding",
-      "正在以「编码」角色启动 Codex CLI 回合…",
-    );
-    setCollabPipeline(pipeline);
-
-    try {
-      const id = await ensureThread();
-      const coder = pipeline.roles.find((r) => r.role === "coder");
-      const modelId = coder?.modelId ?? pickWire(text).modelId;
-      const prompt = coderTurnPrompt(text || "请根据附图完成任务", pipeline);
-      await startAgentTurn({
-        threadId: id,
-        text: prompt,
-        model: modelId,
-        images,
-        note: `协作·编码 ${coder?.modelLabel ?? modelId}（${pipeline.difficultyReason}）`,
-      });
-      void refreshMcp({ force: true });
-    } catch (err) {
-      setCollabPipeline(
-        withOrchestratorPhase(pipeline, "error", `协作执行出错：${err}`),
-      );
-      setPhase("idle");
-      setBusy(false);
-      setError(String(err));
-    }
-  }
-
   /** Shared path after a user message is already (or will be) in the list. */
   async function dispatchUserTurn(
     text: string,
@@ -3128,11 +3050,6 @@ export default function App() {
     const images = opts?.images ?? [];
     if (text === "/review" || text.startsWith("/review ")) {
       await runReview(text, { skipAppendUser: opts?.skipAppendUser });
-      return;
-    }
-
-    if (shellModeRef.current === "collab") {
-      await dispatchCollabTurn(text, opts);
       return;
     }
 
@@ -3217,6 +3134,31 @@ export default function App() {
 
   function removePendingImage(id: string) {
     setPendingImages((cur) => cur.filter((i) => i.id !== id));
+  }
+
+  /** Stop the running turn: interrupt app-server and abort any local plan run. */
+  async function stopGeneration() {
+    if (!busy) return;
+    appendLog("user requested stop — interrupting turn");
+    const tid = threadIdRef.current;
+    const reviewTid = reviewThreadIdRef.current;
+    setBusy(false);
+    setPhase("idle");
+    if (planRunRef.current) abortPlanRun();
+    if (tid) {
+      void rpc("turn/interrupt", { threadId: tid }).catch(() => undefined);
+    }
+    if (reviewTid) {
+      void rpc("turn/interrupt", { threadId: reviewTid }).catch(() => undefined);
+      cleanupReviewThread();
+    }
+  }
+
+  function confirmRenameThread() {
+    if (!pendingThreadRename) return;
+    persistThreadName(pendingThreadRename.threadId, renameText);
+    setThreadNames(loadThreadNames());
+    setPendingThreadRename(null);
   }
 
   async function sendMessage(raw?: string) {
@@ -3687,11 +3629,11 @@ export default function App() {
   }
 
   async function createNewProject() {
-    const name = window.prompt("请输入项目名称");
+    const name = window.prompt("请输入工作区名称");
     if (name == null) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      setError("项目名称不能为空");
+      setError("工作区名称不能为空");
       return;
     }
     try {
@@ -3700,7 +3642,7 @@ export default function App() {
     } catch (err) {
       const msg = String(err);
       if (!msg.includes("已取消")) {
-        setError(`新建项目失败: ${msg}`);
+        setError(`新建工作区失败: ${msg}`);
       }
     }
   }
@@ -3728,20 +3670,20 @@ export default function App() {
   return (
     <div
       ref={appRef}
-      className={`app ${initialShellMode === "collab" ? "mode-collab" : "mode-assist"}`}
+      className="app mode-assist"
     >
       <header className="topbar">
         <div className="brand">Codex <span>（通义）</span></div>
-        <div className="meta">
-          <ModeSwitch
-            initialMode={initialShellMode}
-            onModeChange={handleShellModeChange}
-          />
-        </div>
+        <div className="meta" />
         <div className="status">
-          <span className="mode-badge collab-only" title="多模型协作层">
-            多模型协作
-          </span>
+          {ready && (
+            <span
+              className={`sandbox-chip${sandboxLabel.includes("只读") ? " is-ro" : " is-rw"}`}
+              title="会话沙盒策略（coding 默认 workspace-write）"
+            >
+              {sandboxLabel}
+            </span>
+          )}
           {!ready && <span className="bad">离线</span>}
         </div>
       </header>
@@ -3776,7 +3718,7 @@ export default function App() {
                 新建会话
               </button>
               <button type="button" onClick={() => void createNewProject()}>
-                新建项目
+                新建工作区
               </button>
             </div>
           </div>
@@ -3787,30 +3729,43 @@ export default function App() {
               openSessionCtxMenu(e, { kind: "list" });
             }}
           >
-            {threads.map((t) => (
-              <li key={t.id}>
-                <button
-                  type="button"
-                  className={t.id === threadId ? "active" : ""}
-                  onClick={() => resumeThread(t.id)}
-                  onContextMenu={(e) =>
-                    openSessionCtxMenu(e, {
-                      kind: "thread",
-                      threadId: t.id,
-                      preview: t.preview,
-                    })
-                  }
-                >
-                  <div className="preview">
-                    {t.preview || t.id}
-                  </div>
-                  <div className="sub">
-                    {t.modelProvider || provider}
-                    {t.updatedAt
-                      ? ` · ${new Date(t.updatedAt * 1000).toLocaleString()}`
-                      : ""}
-                  </div>
-                </button>
+            {workspaceGroups.map((group) => (
+              <li
+                key={group.cwd || "__ungrouped__"}
+                className="ws-group"
+              >
+                <div className="ws-head" title={group.cwd || "未分组工作区"}>
+                  <span className="ws-name">{group.folderName}</span>
+                  <span className="ws-count">{group.threads.length}</span>
+                </div>
+                <ul className="ws-threads">
+                  {group.threads.map((t) => (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        className={t.id === threadId ? "active" : ""}
+                        onClick={() => resumeThread(t.id)}
+                        onContextMenu={(e) =>
+                          openSessionCtxMenu(e, {
+                            kind: "thread",
+                            threadId: t.id,
+                            preview: t.preview,
+                          })
+                        }
+                      >
+                        <div className="preview">
+                          {threadNames[t.id] || t.preview || t.id}
+                        </div>
+                        <div className="sub">
+                          {t.modelProvider || provider}
+                          {t.updatedAt
+                            ? ` · ${new Date(t.updatedAt * 1000).toLocaleString()}`
+                            : ""}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
             {!threads.length && <li className="empty">暂无会话</li>}
@@ -3818,27 +3773,6 @@ export default function App() {
         </aside>
 
         <section className="chat">
-          <div
-            ref={collabHostRef}
-            className={
-              initialShellMode === "collab"
-                ? "collab-panel-host"
-                : "collab-panel-host is-hidden"
-            }
-            hidden={initialShellMode !== "collab"}
-            aria-hidden={initialShellMode !== "collab"}
-          >
-            <CollabPanel
-              mcp={mcpInventory}
-              pipeline={collabPipeline}
-              onRefreshMcp={forceRefreshMcp}
-              mcpRefreshing={mcpRefreshing}
-              onOpenMcpConfig={handleOpenMcpConfig}
-              selectedRole={collabSelectedRole}
-              onSelectRole={setCollabSelectedRole}
-              onStubRetry={handleCollabStubRetry}
-            />
-          </div>
           <div className="messages" ref={listRef}>
             {messages.map((m) => {
               if (m.role === "thinking") {
@@ -3847,7 +3781,7 @@ export default function App() {
                   <details
                     key={m.id}
                     className={`msg thinking ${live ? "streaming" : ""}`}
-                    open={live || !m.collapsed}
+                    open={m.collapsed === false}
                   >
                     <summary>
                       {live ? "思考中…" : "思考过程"}
@@ -3936,7 +3870,7 @@ export default function App() {
                   <details
                     key={m.id}
                     className="msg trace"
-                    open={!m.collapsed}
+                    open={m.collapsed === false}
                   >
                     <summary>
                       执行轨迹 · {tr.traceId}
@@ -4524,7 +4458,7 @@ export default function App() {
                           className="user-edit"
                           rows={Math.min(
                             12,
-                            Math.max(3, editUserText.split("\n").length + 1),
+                            Math.max(1, editUserText.split("\n").length),
                           )}
                           value={editUserText}
                           onChange={(e) => setEditUserText(e.target.value)}
@@ -4690,11 +4624,7 @@ export default function App() {
               ref={composerTextareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                initialShellMode === "collab"
-                  ? "描述任务…协作层将规划角色流水线，并以「编码」角色经 Codex CLI 执行（可粘贴/拖入图片）"
-                  : "输入消息…（可粘贴/拖入图片；/review 审查未提交改动）"
-              }
+              placeholder="输入消息…（可粘贴/拖入图片；/review 审查未提交改动）"
               rows={2}
               onPaste={(e) => {
                 const items = e.clipboardData?.items;
@@ -4720,20 +4650,84 @@ export default function App() {
               disabled={!ready || busy || planRunBlocksComposer}
             />
             <div className="composer-actions">
-              <div
-                className={`composer-settings${settingsOpen ? " is-open" : ""}`}
-                ref={settingsRootRef}
-              >
+              <div className="composer-more" ref={moreRootRef}>
                 <button
                   type="button"
-                  className="composer-settings-trigger"
-                  aria-haspopup="dialog"
-                  aria-expanded={settingsOpen}
-                  title="审批偏好等设置"
-                  onClick={() => setSettingsOpen((o) => !o)}
+                  className="composer-more-trigger"
+                  aria-haspopup="menu"
+                  aria-expanded={moreOpen}
+                  title="更多操作"
+                  onClick={() => setMoreOpen((o) => !o)}
                 >
-                  设置
+                  更多
                 </button>
+                {moreOpen && (
+                  <div className="composer-more-menu" role="menu">
+                    <button
+                      type="button"
+                      className="composer-workspace"
+                      title={cwd || "选择工作区"}
+                      onClick={chooseFolder}
+                    >
+                      选择工作区
+                    </button>
+                    <button
+                      type="button"
+                      className="composer-attach"
+                      title="上传图片（也可粘贴或拖入）"
+                      disabled={
+                        !ready ||
+                        busy ||
+                        planRunBlocksComposer ||
+                        pendingImages.length >= MAX_IMAGE_ATTACHMENTS
+                      }
+                      onClick={() => void pickComposerImages()}
+                    >
+                      图片
+                    </button>
+                    <button
+                      type="button"
+                      className={`dictation${listening ? " listening" : ""}`}
+                      title={
+                        speechSupported
+                          ? listening
+                            ? "点击结束听写"
+                            : "语音听写（中文优先）"
+                          : "当前环境不支持听写"
+                      }
+                      disabled={
+                        !speechSupported ||
+                        !ready ||
+                        busy ||
+                        planRunBlocksComposer
+                      }
+                      onClick={toggleDictation}
+                    >
+                      {listening ? "听写中…" : "听写"}
+                    </button>
+                    <button
+                      type="button"
+                      className="assist-only"
+                      disabled={!ready || busy || planRunBlocksComposer}
+                      onClick={() => sendMessage("/review")}
+                    >
+                      代码审查
+                    </button>
+                    <button
+                      type="button"
+                      className="composer-settings-trigger"
+                      aria-haspopup="dialog"
+                      aria-expanded={settingsOpen}
+                      title="审批偏好等设置"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setSettingsOpen((o) => !o);
+                      }}
+                    >
+                      设置
+                    </button>
+                  </div>
+                )}
                 {settingsOpen && (
                   <div
                     className="composer-settings-panel"
@@ -4782,6 +4776,19 @@ export default function App() {
                   </div>
                 )}
               </div>
+              <label
+                className="plan-toggle assist-only"
+                title="先用规划模型生成计划，确认后分步执行"
+              >
+                <input
+                  type="checkbox"
+                  checked={planThenExecute}
+                  onChange={(e) => setPlanThenExecute(e.target.checked)}
+                  disabled={busy || planRunBlocksComposer}
+                />
+                规划后执行
+              </label>
+              <span className="composer-spacer" />
               <div className="assist-only-wrap">
                 <ModelListPicker
                   model={model}
@@ -4795,123 +4802,30 @@ export default function App() {
                   }}
                 />
               </div>
-              <button
-                type="button"
-                className="composer-workspace"
-                title={cwd || "选择工作区"}
-                onClick={chooseFolder}
-              >
-                选择工作区
-              </button>
-              <button
-                type="button"
-                className="composer-attach"
-                title="上传图片（也可粘贴或拖入）"
-                disabled={
-                  !ready ||
-                  busy ||
-                  planRunBlocksComposer ||
-                  pendingImages.length >= MAX_IMAGE_ATTACHMENTS
-                }
-                onClick={() => void pickComposerImages()}
-              >
-                图片
-              </button>
-              <span
-                className={`sandbox-chip${sandboxLabel.includes("只读") ? " is-ro" : " is-rw"}`}
-                title="会话沙盒策略（coding 默认 workspace-write）"
-              >
-                {sandboxLabel}
-              </span>
-              <label
-                className="plan-toggle assist-only"
-                title="先用规划模型生成计划，确认后分步执行"
-              >
-                <input
-                  type="checkbox"
-                  checked={planThenExecute}
-                  onChange={(e) => setPlanThenExecute(e.target.checked)}
-                  disabled={busy || planRunBlocksComposer}
-                />
-                规划后执行
-              </label>
-              <span
-                className="collab-composer-hint collab-only"
-                title="协作模式使用本地 Orchestrator"
-              >
-                Orchestrator
-              </span>
-              <button
-                type="button"
-                className={`dictation${listening ? " listening" : ""}`}
-                title={
-                  speechSupported
-                    ? listening
-                      ? "点击结束听写"
-                      : "语音听写（中文优先）"
-                    : "当前环境不支持听写"
-                }
-                disabled={
-                  !speechSupported ||
-                  !ready ||
-                  busy ||
-                  planRunBlocksComposer
-                }
-                onClick={toggleDictation}
-              >
-                {listening ? "听写中…" : "听写"}
-              </button>
-              <span className="composer-spacer" />
-              <button
-                type="button"
-                className="assist-only"
-                disabled={!ready || busy || planRunBlocksComposer}
-                onClick={() => sendMessage("/review")}
-              >
-                代码审查
-              </button>
+              <ContextCircle usage={contextUsage} />
               <button
                 type="submit"
+                className={busy ? "stop" : "primary"}
+                title={busy ? "点击停止当前生成" : undefined}
                 disabled={
-                  !ready ||
-                  busy ||
-                  planRunBlocksComposer ||
-                  (!input.trim() && pendingImages.length === 0)
+                  !busy &&
+                  (!ready ||
+                    planRunBlocksComposer ||
+                    (!input.trim() && pendingImages.length === 0))
                 }
+                onClick={(e) => {
+                  if (busy) {
+                    e.preventDefault();
+                    void stopGeneration();
+                  }
+                }}
               >
                 {busy ? (
-                  <>
-                    <span className="collab-only">
-                      {collabPipeline?.phase === "analyzing" ||
-                      collabPipeline?.phase === "planning"
-                        ? "编排中…"
-                        : collabPipeline?.phase === "coding"
-                          ? "编码中…"
-                          : "协作运行中…"}
-                    </span>
-                    <span className="assist-only">
-                      {turnPhase === "planning"
-                        ? "规划中…"
-                        : turnPhase === "verifying" ||
-                            planRun?.phase === "verifying"
-                          ? "验证中…"
-                          : turnPhase === "reviewing" ||
-                              planRun?.phase === "reviewing"
-                            ? `审查 ${planRun ? planRun.currentIndex + 1 : "?"}/${planRun?.plan.steps.length ?? "?"}…`
-                            : planRun?.phase === "running"
-                              ? `执行第 ${planRun.currentIndex + 1}/${planRun.plan.steps.length} 步…`
-                              : "运行中…"}
-                    </span>
-                  </>
+                  "停止"
                 ) : turnPhase === "step_paused" ? (
                   "已暂停"
                 ) : (
-                  <>
-                    <span className="collab-only">启动协作</span>
-                    <span className="assist-only">
-                      {planThenExecute ? "开始规划" : "发送"}
-                    </span>
-                  </>
+                  planThenExecute ? "开始规划" : "发送"
                 )}
               </button>
             </div>
@@ -4936,20 +4850,40 @@ export default function App() {
               新建会话
             </button>
           ) : (
-            <button
-              type="button"
-              role="menuitem"
-              className="danger"
-              onClick={() => {
-                setPendingThreadDelete({
-                  threadId: sessionCtxMenu.threadId,
-                  preview: sessionCtxMenu.preview,
-                });
-                setSessionCtxMenu(null);
-              }}
-            >
-              删除
-            </button>
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const currentName =
+                    threadNames[sessionCtxMenu.threadId] ??
+                    sessionCtxMenu.preview ??
+                    "";
+                  setPendingThreadRename({
+                    threadId: sessionCtxMenu.threadId,
+                    currentName,
+                  });
+                  setRenameText(currentName);
+                  setSessionCtxMenu(null);
+                }}
+              >
+                重命名
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="danger"
+                onClick={() => {
+                  setPendingThreadDelete({
+                    threadId: sessionCtxMenu.threadId,
+                    preview: sessionCtxMenu.preview,
+                  });
+                  setSessionCtxMenu(null);
+                }}
+              >
+                删除
+              </button>
+            </>
           )}
         </div>
       )}
@@ -4980,6 +4914,44 @@ export default function App() {
                 onClick={() => void confirmDeleteThread()}
               >
                 {deletingThread ? "删除中…" : "删除"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingThreadRename && (
+        <div className="modal">
+          <div className="modal-card">
+            <h3>重命名会话</h3>
+            <input
+              type="text"
+              value={renameText}
+              placeholder="会话名称（留空则恢复默认）"
+              autoFocus
+              onChange={(e) => setRenameText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  confirmRenameThread();
+                } else if (e.key === "Escape") {
+                  setPendingThreadRename(null);
+                }
+              }}
+            />
+            <div className="modal-actions">
+              <button
+                type="button"
+                onClick={() => setPendingThreadRename(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="confirm"
+                onClick={confirmRenameThread}
+              >
+                保存
               </button>
             </div>
           </div>

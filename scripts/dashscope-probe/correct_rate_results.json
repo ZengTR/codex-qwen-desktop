@@ -1,0 +1,117 @@
+{
+  "二分查找": {
+    "bare": {
+      "elapsed_s": 7.3,
+      "reasoning": 182,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def binary_search(arr, target):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1"
+    },
+    "generic": {
+      "elapsed_s": 6.4,
+      "reasoning": 197,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def binary_search(arr, target):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1"
+    },
+    "codex": {
+      "elapsed_s": 6.2,
+      "reasoning": 24,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef binary_search(arr, target):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1\n```"
+    }
+  },
+  "判断回文": {
+    "bare": {
+      "elapsed_s": 8.0,
+      "reasoning": 238,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef is_palindrome(s: str) -> bool:\n    cleaned = ''.join(s.split()).lower()\n    return cleaned == cleaned[::-1]\n```"
+    },
+    "generic": {
+      "elapsed_s": 6.8,
+      "reasoning": 206,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef is_palindrome(s):\n    cleaned = ''.join(ch.lower() for ch in s if ch != ' ')\n    return cleaned == cleaned[::-1]\n```"
+    },
+    "codex": {
+      "elapsed_s": 13.0,
+      "reasoning": 217,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef is_palindrome(s: str) -> bool:\n    cleaned = s.replace(\" \", \"\").lower()\n    return cleaned == cleaned[::-1]\n```\n\n忽略大小写和空格后，用切片反转字符串进行比较。示例：`is_palindrome(\"A man a plan a canal Panama\")` 会返回 `False`（含标点）；`is_palindrome(\"Was it a car or a cat I saw\")` 返回 `True`。"
+    }
+  },
+  "两数之和": {
+    "bare": {
+      "elapsed_s": 5.0,
+      "reasoning": 137,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef two_sum(nums, target):\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            return [seen[target - x], i]\n        seen[x] = i\n```"
+    },
+    "generic": {
+      "elapsed_s": 8.0,
+      "reasoning": 286,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def two_sum(nums, target):\n    seen = {}\n    for i, num in enumerate(nums):\n        complement = target - num\n        if complement in seen:\n            return [seen[complement], i]\n        seen[num] = i"
+    },
+    "codex": {
+      "elapsed_s": 8.9,
+      "reasoning": 122,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef two_sum(nums, target):\n    seen = {}\n    for i, num in enumerate(nums):\n        complement = target - num\n        if complement in seen:\n            return [seen[complement], i]\n        seen[num] = i\n```\n\n单次遍历哈希表实现，时间复杂度 O(n)，空间复杂度 O(n)。遇到当前数时查找补数 `target - num` 是否已出现过，找到即返回两个下标。"
+    }
+  },
+  "最大子数组和": {
+    "bare": {
+      "elapsed_s": 10.6,
+      "reasoning": 398,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def max_subarray(nums):\n    if not nums:\n        return 0\n    current = best = nums[0]\n    for num in nums[1:]:\n        current = max(num, current + num)\n        best = max(best, current)\n    return best"
+    },
+    "generic": {
+      "elapsed_s": 5.5,
+      "reasoning": 112,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef max_subarray(nums):\n    if not nums:\n        return 0\n\n    current_sum = max_sum = nums[0]\n    for x in nums[1:]:\n        current_sum = max(x, current_sum + x)\n        max_sum = max(max_sum, current_sum)\n    return max_sum\n```"
+    },
+    "codex": {
+      "elapsed_s": 10.1,
+      "reasoning": 191,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef max_subarray(nums):\n    if not nums:\n        raise ValueError(\"nums must not be empty\")\n    best = curr = nums[0]\n    for x in nums[1:]:\n        curr = max(x, curr + x)\n        best = max(best, curr)\n    return best\n```\n\nKadane 算法，O(n) 时间、O(1) 空间；空列表抛出 `ValueError`（如需返回 0 可自行调整）。"
+    }
+  },
+  "FizzBuzz": {
+    "bare": {
+      "elapsed_s": 6.0,
+      "reasoning": 189,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "def fizzbuzz(n):\n    return [\n        \"FizzBuzz\" if i % 15 == 0 else\n        \"Fizz\" if i % 3 == 0 else\n        \"Buzz\" if i % 5 == 0 else\n        i\n        for i in range(1, n + 1)\n    ]"
+    },
+    "generic": {
+      "elapsed_s": 6.0,
+      "reasoning": 188,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef fizzbuzz(n):\n    return [\n        \"FizzBuzz\" if i % 15 == 0\n        else \"Fizz\" if i % 3 == 0\n        else \"Buzz\" if i % 5 == 0\n        else i\n        for i in range(1, n + 1)\n    ]\n```"
+    },
+    "codex": {
+      "elapsed_s": 6.8,
+      "reasoning": 61,
+      "correct": true,
+      "detail": "全部用例通过",
+      "answer": "```python\ndef fizzbuzz(n):\n    result = []\n    for i in range(1, n + 1):\n        if i % 15 == 0:\n            result.append('FizzBuzz')\n        elif i % 3 == 0:\n            result.append('Fizz')\n        elif i % 5 == 0:\n            result.append('Buzz')\n        else:\n            result.append(i)\n    return result\n```"
+    }
+  }
+}

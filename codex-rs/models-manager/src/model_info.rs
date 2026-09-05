@@ -141,8 +141,21 @@ pub fn model_info_from_slug(slug: &str) -> ModelInfo {
     warn!("Unknown model {slug} is used. This will use fallback model metadata.");
     let slug_lc = slug.to_ascii_lowercase();
     // DashScope Responses: Qwen + hosted third-party (Kimi/GLM) use reasoning.effort.
-    let uses_dashscope_thinking =
-        slug_lc.contains("qwen") || slug_lc.contains("kimi") || slug_lc.contains("glm");
+    // Prefix / slash-boundary match instead of bare `contains` so unrelated slugs
+    // that merely embed the substring (e.g. "notglm") are not misclassified.
+    let uses_dashscope_thinking = slug_lc.starts_with("qwen")
+        || slug_lc.starts_with("kimi")
+        || slug_lc.starts_with("glm")
+        || slug_lc.contains("/qwen")
+        || slug_lc.contains("/kimi")
+        || slug_lc.contains("/glm");
+    // Qwen-family models expose a 256K (262_144) context window; the 272_000
+    // fallback default is GPT-5's window and would let Codex over-fill Qwen.
+    let context_window = if uses_dashscope_thinking {
+        262_144
+    } else {
+        272_000
+    };
     ModelInfo {
         slug: slug.to_string(),
         display_name: slug.to_string(),
@@ -186,10 +199,12 @@ pub fn model_info_from_slug(slug: &str) -> ModelInfo {
         apply_patch_tool_type: None,
         web_search_tool_type: WebSearchToolType::Text,
         truncation_policy: TruncationPolicyConfig::bytes(/*limit*/ 10_000),
-        supports_parallel_tool_calls: false,
+        // DashScope Responses supports returning multiple function calls in one
+        // turn; enable parallel tool calls for Qwen + hosted Kimi/GLM models.
+        supports_parallel_tool_calls: uses_dashscope_thinking,
         supports_image_detail_original: false,
-        context_window: Some(272_000),
-        max_context_window: Some(272_000),
+        context_window: Some(context_window),
+        max_context_window: Some(context_window),
         auto_compact_token_limit: None,
         comp_hash: None,
         effective_context_window_percent: 95,

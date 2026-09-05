@@ -23,7 +23,9 @@ export type AutoPick = {
 };
 
 const EASY_MODEL = "qwen3.7-plus";
-const MEDIUM_MODEL = "kimi/kimi-k2.7-code";
+// kimi/kimi-k2.7-code 在百炼 Responses 端点不可用（Unsupported model），
+// 改用同定位的上一代 Qwen 旗舰。
+const MEDIUM_MODEL = "qwen3.7-max";
 const HARD_MODEL = PLANNER_MODEL_ID; // qwen3.8-max
 
 const HARD_HINT =

@@ -272,3 +272,23 @@ fn model_context_window_uses_model_value_without_override() {
 
     assert_eq!(updated, model);
 }
+
+#[test]
+fn dashscope_slugs_use_256k_window_and_parallel_tool_calls() {
+    for slug in ["qwen3.8-max", "kimi/kimi-k2.7-code", "glm-5.2"] {
+        let model = model_info_from_slug(slug);
+        assert_eq!(model.context_window, Some(262_144), "slug {slug}");
+        assert_eq!(model.max_context_window, Some(262_144), "slug {slug}");
+        assert!(model.supports_parallel_tool_calls, "slug {slug}");
+    }
+}
+
+#[test]
+fn non_dashscope_slugs_keep_gpt_fallback_metadata() {
+    // "notglm" embeds the substring "glm" but must NOT be classified as DashScope.
+    for slug in ["gpt-5.4", "notglm", "unknown-model"] {
+        let model = model_info_from_slug(slug);
+        assert_eq!(model.context_window, Some(272_000), "slug {slug}");
+        assert!(!model.supports_parallel_tool_calls, "slug {slug}");
+    }
+}

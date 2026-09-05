@@ -1,4 +1,5 @@
 use codex_collaboration_mode_templates::DEFAULT as COLLABORATION_MODE_DEFAULT;
+use codex_collaboration_mode_templates::DIVISION_OF_LABOR as COLLABORATION_MODE_DIVISION_OF_LABOR;
 use codex_collaboration_mode_templates::PLAN as COLLABORATION_MODE_PLAN;
 use codex_protocol::config_types::CollaborationModeMask;
 use codex_protocol::config_types::ModeKind;
@@ -14,7 +15,9 @@ static COLLABORATION_MODE_DEFAULT_TEMPLATE: LazyLock<Template> = LazyLock::new(|
 });
 
 pub fn builtin_collaboration_mode_presets() -> Vec<CollaborationModeMask> {
-    vec![plan_preset(), default_preset()]
+    // Order matches `TUI_VISIBLE_COLLABORATION_MODES`, which is also the
+    // shift+tab cycle order in the TUI.
+    vec![default_preset(), plan_preset(), division_of_labor_preset()]
 }
 
 fn plan_preset() -> CollaborationModeMask {
@@ -22,7 +25,11 @@ fn plan_preset() -> CollaborationModeMask {
         name: ModeKind::Plan.display_name().to_string(),
         mode: Some(ModeKind::Plan),
         model: None,
-        reasoning_effort: Some(Some(ReasoningEffort::Medium)),
+        // Plan mode demands a decision-complete spec (deep reasoning). Bump
+        // from Medium to High: on Qwen/DashScope the effort tiers are nearly
+        // cost-neutral (our probe measured Medium 350 vs High 279 reasoning
+        // tokens on a complex task), so High costs no more and plans better.
+        reasoning_effort: Some(Some(ReasoningEffort::High)),
         developer_instructions: Some(Some(COLLABORATION_MODE_PLAN.to_string())),
     }
 }
@@ -34,6 +41,18 @@ fn default_preset() -> CollaborationModeMask {
         model: None,
         reasoning_effort: None,
         developer_instructions: Some(Some(default_mode_instructions())),
+    }
+}
+
+/// 开发分工优化 preset: the master controller orchestrates an architecture AI,
+/// per-task code AIs, and a memoryless review AI with fully isolated contexts.
+fn division_of_labor_preset() -> CollaborationModeMask {
+    CollaborationModeMask {
+        name: ModeKind::DivisionOfLabor.display_name().to_string(),
+        mode: Some(ModeKind::DivisionOfLabor),
+        model: None,
+        reasoning_effort: None,
+        developer_instructions: Some(Some(COLLABORATION_MODE_DIVISION_OF_LABOR.to_string())),
     }
 }
 

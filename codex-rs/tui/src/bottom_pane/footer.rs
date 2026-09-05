@@ -921,26 +921,36 @@ fn shortcut_overlay_lines(state: ShortcutsState) -> Vec<Line<'static>> {
         }
     }
 
-    let mut ordered = vec![
-        commands,
-        shell_commands,
-        newline,
-        queue_message_tab,
-        file_paths,
-        paste_image,
-        external_editor,
-        edit_previous,
-        history_search,
-        quit,
-        reasoning_down,
-        reasoning_up,
-    ];
+    // Group shortcuts into labeled sections so the overlay is easy to scan.
+    // Input and editing come first (most frequent), then global actions and
+    // the less-common reasoning navigation keys.
+    let mut global = vec![quit];
     if change_mode.width() > 0 {
-        ordered.push(change_mode);
+        global.push(change_mode);
     }
-    ordered.push(show_transcript);
+    global.push(show_transcript);
 
-    let mut lines = build_columns(ordered);
+    let sections: Vec<(&'static str, Vec<Line<'static>>)> = vec![
+        (
+            "Input",
+            vec![
+                commands,
+                shell_commands,
+                newline,
+                queue_message_tab,
+                file_paths,
+                paste_image,
+            ],
+        ),
+        (
+            "Editing",
+            vec![external_editor, edit_previous, history_search],
+        ),
+        ("Global", global),
+        ("Reasoning", vec![reasoning_down, reasoning_up]),
+    ];
+
+    let mut lines = build_sections(sections);
     lines.push(Line::from(""));
     lines.push(Line::from(vec![
         "customize shortcuts with ".into(),
@@ -994,6 +1004,20 @@ fn build_columns(entries: Vec<Line<'static>>) -> Vec<Line<'static>> {
             line.dim()
         })
         .collect()
+}
+
+/// Renders the shortcut overlay as labeled sections, each with a bold header
+/// line followed by its entries laid out in two columns.
+fn build_sections(sections: Vec<(&'static str, Vec<Line<'static>>)>) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    for (idx, (header, entries)) in sections.into_iter().enumerate() {
+        if idx > 0 {
+            out.push(Line::from(""));
+        }
+        out.push(Line::from(vec![header.bold()]));
+        out.extend(build_columns(entries));
+    }
+    out
 }
 
 pub(crate) fn context_window_line(percent: Option<i64>, used_tokens: Option<i64>) -> Line<'static> {

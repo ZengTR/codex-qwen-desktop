@@ -134,11 +134,22 @@
     },
     "ModeKind": {
       "description": "Initial collaboration mode to use when the TUI starts.",
-      "enum": [
-        "plan",
-        "default"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "plan",
+            "default"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "开发分工优化（Development Division of Labor）：the session agent acts as a master controller that decomposes the task across an architecture AI, per-task code AIs, and a memoryless review AI, all with isolated contexts.",
+          "enum": [
+            "division_of_labor"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "MultiAgentMode": {
       "description": "Controls the effective multi-agent delegation instructions for a turn. `custom` means the configured mode hint defines the policy instead of a built-in policy.",

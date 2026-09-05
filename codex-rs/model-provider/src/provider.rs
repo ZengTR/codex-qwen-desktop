@@ -11,6 +11,7 @@ use codex_api::is_azure_responses_provider;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_model_provider_info::ModelProviderInfo;
+use codex_model_provider_info::QWEN_DEFAULT_MODEL;
 use codex_models_manager::cache::ModelsCache;
 use codex_models_manager::manager::OpenAiModelsManager;
 use codex_models_manager::manager::SharedModelsManager;
@@ -312,7 +313,9 @@ impl ModelProvider for ConfiguredModelProvider {
     }
 
     fn approval_review_preferred_model(&self) -> &'static str {
-        if self
+        if self.info.is_qwen() {
+            QWEN_DEFAULT_MODEL
+        } else if self
             .auth_manager
             .as_ref()
             .and_then(|auth_manager| auth_manager.auth_cached())
@@ -321,6 +324,22 @@ impl ModelProvider for ConfiguredModelProvider {
             API_KEY_APPROVAL_REVIEW_PREFERRED_MODEL
         } else {
             DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL
+        }
+    }
+
+    fn memory_extraction_preferred_model(&self) -> &'static str {
+        if self.info.is_qwen() {
+            QWEN_DEFAULT_MODEL
+        } else {
+            DEFAULT_MEMORY_EXTRACTION_PREFERRED_MODEL
+        }
+    }
+
+    fn memory_consolidation_preferred_model(&self) -> &'static str {
+        if self.info.is_qwen() {
+            QWEN_DEFAULT_MODEL
+        } else {
+            DEFAULT_MEMORY_CONSOLIDATION_PREFERRED_MODEL
         }
     }
 
@@ -650,6 +669,29 @@ mod tests {
         );
 
         assert_eq!(provider.approval_review_preferred_model(), "gpt-5.6-luna");
+    }
+
+    #[test]
+    fn configured_qwen_provider_uses_qwen_default_for_auxiliary_models() {
+        let provider = create_model_provider(
+            ModelProviderInfo::create_qwen_provider(/*base_url*/ None),
+            Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
+                "dashscope-key",
+            ))),
+        );
+
+        assert_eq!(
+            provider.approval_review_preferred_model(),
+            QWEN_DEFAULT_MODEL
+        );
+        assert_eq!(
+            provider.memory_extraction_preferred_model(),
+            QWEN_DEFAULT_MODEL
+        );
+        assert_eq!(
+            provider.memory_consolidation_preferred_model(),
+            QWEN_DEFAULT_MODEL
+        );
     }
 
     #[test]
